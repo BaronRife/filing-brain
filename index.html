@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filing Brain</title>
+<meta name="claude:search" content="A stock filing dashboard using SEC EDGAR data. Drag to rotate a 3D cloud of companies grouped by sector, filter by sector, and watch a log of recent filings.">
+<style>
+:root{box-sizing:border-box;--bg:#0d1b33;--fg:#eaf0fb;--mut:#9fb0ce;--line:#2a3c60;color-scheme:dark;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 'Barlow',system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:16px}h1{margin:0;font-size:28px}p{margin:4px 0 12px;color:var(--mut)}
+canvas{width:100%;height:min(110vw,520px);touch-action:none;cursor:grab;display:block;border-block:1px solid var(--line)}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+button{font:inherit;background:none;color:var(--fg);border:1px solid var(--line);border-left:6px solid var(--c);padding:6px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--line)}
+ul{list-style:none;padding:0}li{display:flex;gap:10px;border-bottom:1px solid var(--line);padding:6px 0}li b{width:4.5em}li span{margin-left:auto;color:var(--mut)}
+</style></head><body><main>
+<h1>Filing Brain</h1><p><span id="st">Loading SEC filings…</span> Drag to rotate; tap a sector to focus it.</p>
+<canvas aria-label="Rotating map of companies by sector"></canvas><nav></nav><ul></ul>
+</main><script>
+const S=[['Technology','#5cc8ff','AAPL MSFT NVDA ORCL ADBE'],['Health care','#c59bff','JNJ PFE MRK ABBV UNH'],['Financials','#57e0a0','JPM BAC GS MS AXP'],['Consumer','#ffa45c','AMZN COST WMT TJX MCD'],['Industrials','#ffd84d','HON CAT GE UNP LMT'],['Energy','#ff6f91','XOM CVX COP SLB EOG']];
+const c=document.querySelector('canvas'),x=c.getContext('2d'),nav=document.querySelector('nav'),ul=document.querySelector('ul');
+const R=a=>Math.random()*a-a/2;let pts=[],focus=-1,ry=0,rx=-.3,drag,pulses=[];
+S.forEach((s,i)=>{const a=i/6*6.283,cx=Math.cos(a)*.62,cz=Math.sin(a)*.62,cy=i%2?.3:-.3;
+for(let k=0;k<85;k++)pts.push({s:i,x:cx+R(.3)+R(.25),y:cy+R(.3)+R(.25),z:cz+R(.3)+R(.25)});
+const b=document.createElement('button');b.textContent=s[0];b.style.setProperty('--c',s[1]);b.setAttribute('aria-pressed',false);
+b.onclick=()=>{focus=focus==i?-1:i;[...nav.children].forEach((e,j)=>e.setAttribute('aria-pressed',j==focus))};nav.append(b)});
+let data=[],n=0;
+function file(){const L=data.filter(f=>focus<0||f.s==focus);if(!L.length)return;const f=L[n++%L.length];
+pulses.push({p:pts[f.s*85+(Math.random()*85|0)],t:0,label:f.t+' '+f.f})}
+function list(){ul.innerHTML=data.filter(f=>focus<0||f.s==focus).slice(0,12).map(f=>`<li><b style="color:${S[f.s][1]}">${f.t}</b><a style="color:inherit" href="${f.u}">${f.f}</a><span>${f.d}</span></li>`).join('')}
+async function load(){try{const j=await(await fetch('filings.json?'+Date.now())).json();data=j.filings;document.getElementById('st').textContent='Checked '+new Date(j.updated).toLocaleString()+'.';list()}catch(e){document.getElementById('st').textContent='Could not load filings. Run the update on GitHub.'}}
+nav.addEventListener('click',()=>{n=0;list()});
+c.onpointerdown=e=>{drag=e;c.setPointerCapture(e.pointerId)};c.onpointerup=c.onpointercancel=()=>drag=null;
+c.onpointermove=e=>{if(!drag)return;ry+=(e.clientX-drag.clientX)*.008;rx=Math.max(-1.2,Math.min(1.2,rx+(e.clientY-drag.clientY)*.008));drag=e};
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function draw(){const w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;if(c.width!=w*d||c.height!=h*d){c.width=w*d;c.height=h*d}x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+if(!drag&&!still)ry+=.003;
+const P=p=>{const X=p.x*Math.cos(ry)-p.z*Math.sin(ry),Z=p.x*Math.sin(ry)+p.z*Math.cos(ry),Y=p.y*Math.cos(rx)-Z*Math.sin(rx),z=p.y*Math.sin(rx)+Z*Math.cos(rx),k=3/(3+z),m=Math.min(w,h)*.45;return[w/2+X*k*m,h/2+Y*k*m,k]};
+for(const p of pts){const[a,b,k]=P(p);x.globalAlpha=focus<0||focus==p.s?Math.min(1,k*.75):.1;x.fillStyle=S[p.s][1];x.fillRect(a,b,2.4*k,2.4*k)}
+pulses=pulses.filter(q=>q.t<1);for(const q of pulses){q.t+=.008;const[a,b]=P(q.p),col=S[q.p.s][1],u=Math.min(1,q.t*2.5);x.globalAlpha=1-q.t;x.strokeStyle=x.fillStyle=col;
+x.beginPath();x.moveTo(0,h/2);x.quadraticCurveTo(w*.25,h/2,a*u,h/2+(b-h/2)*u);x.stroke();if(u==1){x.beginPath();x.arc(a,b,4+q.t*14,0,7);x.stroke();x.fillText(q.label,a+8,b-8)}}
+x.globalAlpha=1;requestAnimationFrame(draw)}
+load();setInterval(load,300000);setInterval(file,1400);draw();
+</script></body></html>
